@@ -280,6 +280,7 @@ if TYPE_CHECKING:
     VLLM_WEIGHT_OFFLOADING_DISABLE_PIN_MEMORY: bool = False
     VLLM_WEIGHT_OFFLOADING_DISABLE_UVA: bool = False
     VLLM_WSL2_ENABLE_PIN_MEMORY: bool = False
+    VLLM_MM_DISABLE_PINNED_H2D: bool = False
     VLLM_DISABLE_LOG_LOGO: bool = False
     VLLM_LORA_DISABLE_PDL: bool = False
     VLLM_ENABLE_CUDA_COMPATIBILITY: bool = False
@@ -1961,6 +1962,12 @@ environment_variables: dict[str, Callable[[], Any]] = {
     # or v2 model runner).
     "VLLM_WSL2_ENABLE_PIN_MEMORY": lambda: bool(
         int(os.getenv("VLLM_WSL2_ENABLE_PIN_MEMORY", "0"))
+    ),
+    # Skip pinned host memory for multimodal batches (images, video, audio):
+    # pinning large media batches fails with "CUDA error: invalid argument"
+    # on some hosts (memlock limits, host-memory pressure) and kills the engine.
+    "VLLM_MM_DISABLE_PINNED_H2D": lambda: (
+        os.getenv("VLLM_MM_DISABLE_PINNED_H2D", "0").lower() in ("true", "1")
     ),
     # Disable logging of vLLM logo at server startup time.
     "VLLM_DISABLE_LOG_LOGO": lambda: bool(int(os.getenv("VLLM_DISABLE_LOG_LOGO", "0"))),

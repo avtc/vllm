@@ -21,11 +21,15 @@ import numpy as np
 from PIL.Image import Image
 from typing_extensions import TypeVar
 
+import vllm.envs as envs
+from vllm.logger import init_logger
 from vllm.utils.collection_utils import is_list_of
 from vllm.utils.import_utils import LazyLoader
 from vllm.utils.jsontree import json_map_leaves
 
 from .media import MediaWithBytes
+
+logger = init_logger(__name__)
 
 if TYPE_CHECKING:
     import torch
@@ -452,11 +456,25 @@ class BaseMultiModalField(ABC):
 
         if device is not None and self.keep_on_cpu:
             device = "cpu"
-        if pin_memory and self.keep_on_cpu:
+        if pin_memory and (self.keep_on_cpu or envs.VLLM_MM_DISABLE_PINNED_H2D):
             pin_memory = False
 
         batch = [elem.data for elem in elems]
-        out = self._reduce_data(batch, pin_memory=pin_memory)
+        try:
+            out = self._reduce_data(batch, pin_memory=pin_memory)
+        except Exception:
+            # Pinned staging is a perf optimization only; cudaHostAlloc can fail
+            # (memlock limits, host-memory pressure) with "CUDA error: invalid
+            # argument". Fall back to pageable memory instead of killing the
+            # engine; VLLM_MM_DISABLE_PINNED_H2D=1 skips the pinned path.
+            if not pin_memory:
+                raise
+            logger.warning_once(
+                "Pinned-host allocation for a multimodal batch failed; falling "
+                "back to pageable memory. Set VLLM_MM_DISABLE_PINNED_H2D=1 to "
+                "skip the pinned path."
+            )
+            out = self._reduce_data(batch, pin_memory=False)
         return _nested_tensors_h2d(out, device=device)
 
 
